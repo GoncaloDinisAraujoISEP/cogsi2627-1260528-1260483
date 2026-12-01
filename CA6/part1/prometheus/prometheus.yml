@@ -1,0 +1,34 @@
+# Prometheus configuration for CA6 Part 1 (Observability as Code).
+# Deployed to the monitor VM by provision/monitor.sh.
+
+global:
+  scrape_interval: 15s       # default for every job
+  scrape_timeout: 10s
+  evaluation_interval: 15s   # for the recording and alerting rules of Part 2
+
+scrape_configs:
+  # Prometheus monitoring itself
+  - job_name: prometheus
+    static_configs:
+      - targets: ['localhost:9090']
+        labels: { tier: monitoring, env: dev, role: monitoring }
+
+  # Host metrics from Node Exporter on every VM
+  - job_name: node
+    static_configs:
+      - targets: ['db:9100']
+        labels: { tier: infrastructure, env: dev, role: database }
+      - targets: ['app:9100']
+        labels: { tier: infrastructure, env: dev, role: application }
+      - targets: ['proxy:9100']
+        labels: { tier: infrastructure, env: dev, role: proxy }
+      - targets: ['monitor:9100']
+        labels: { tier: infrastructure, env: dev, role: monitoring }
+
+  # Bookstore metrics (Spring Boot Actuator + Micrometer)
+  - job_name: bookstore
+    metrics_path: /actuator/prometheus
+    scrape_interval: 10s
+    static_configs:
+      - targets: ['app:8080']
+        labels: { tier: application, env: dev, role: application }

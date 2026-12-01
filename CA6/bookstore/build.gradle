@@ -32,6 +32,7 @@ dependencies {
     runtimeOnly libs.h2
     testImplementation libs.spring.boot.starter.test
     testRuntimeOnly libs.junit.platform.launcher
+    runtimeOnly libs.micrometer.registry.prometheus
 }
 
 // Apply a specific Java toolchain to ease working on different environments.

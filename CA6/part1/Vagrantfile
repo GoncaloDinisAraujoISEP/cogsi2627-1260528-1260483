@@ -1,0 +1,31 @@
+# CA6 Part 1: db, app and proxy in separate VMs (like CA2 Part 2) plus a monitoring VM.
+VMS = {
+  "db"      => { ip: "192.168.56.41", cpus: 1, memory: 1024 },
+  "app"     => { ip: "192.168.56.42", cpus: 2, memory: 2048 },
+  "proxy"   => { ip: "192.168.56.43", cpus: 1, memory: 512 },
+  "monitor" => { ip: "192.168.56.44", cpus: 1, memory: 1536 },
+}
+
+Vagrant.configure("2") do |config|
+  config.vm.box = "bento/ubuntu-24.04"
+  config.vm.box_version = "202510.26.0"
+
+  VMS.each do |name, spec|
+    config.vm.define name do |node|
+      node.vm.hostname = name
+      node.vm.network "private_network", ip: spec[:ip]
+
+      # Only the app VM needs the Bookstore source code
+      node.vm.synced_folder "../bookstore", "/bookstore-src" if name == "app"
+
+      node.vm.provider "virtualbox" do |vb|
+        vb.name   = "ca6-#{name}"
+        vb.cpus   = spec[:cpus]
+        vb.memory = spec[:memory]
+      end
+
+      node.vm.provision "shell", path: "provision/common.sh"
+      node.vm.provision "shell", path: "provision/#{name}.sh"
+    end
+  end
+end

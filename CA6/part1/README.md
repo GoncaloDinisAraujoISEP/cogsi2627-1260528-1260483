@@ -147,9 +147,15 @@ vagrant up
 
 To change the Prometheus configuration, the file is edited in the repository and applied with `vagrant provision monitor`.
 
+**Application through the proxy.** `http://192.168.56.43/books` returns the book list, so the whole chain proxy → app → db works. The ids jump from 6 to 52 because H2 reserves blocks of ids and discards the rest of a block when the connection is restarted.
+
 ![http://192.168.56.43/books through the proxy](images/books-proxy.png)
 
+**Actuator blocked at the proxy.** The same path through the proxy returns `403 Forbidden` from Nginx: metrics and health data are not exposed to users.
+
 ![http://192.168.56.43/actuator/prometheus blocked by the proxy](images/actuator-403.png)
+
+**Metrics on the app VM.** Read directly on port 8080 (the path Prometheus uses), the endpoint lists the custom meters `bookstore_books_added_total`, `bookstore_books_list_seconds`, `bookstore_books_lookups_total{result=...}` and `bookstore_catalog_size` next to the ones Spring Boot adds on its own (`application_*`, `disk_*`, `executor_*`, `hikaricp_*`). Every series carries `application="bookstore"`, from `management.metrics.tags.application`.
 
 ![http://192.168.56.42:8080/actuator/prometheus with the bookstore_ metrics](images/app-metrics.png)
 
@@ -207,7 +213,7 @@ scrape_configs:
 | `env` | `dev` | prepares the environment variable of the Part 2 dashboards |
 | `role` | `database`, `application`, `proxy`, `monitoring` | the function of each host, e.g. to see only the CPU of the database VM |
 
-All targets are UP and show their labels:
+**Targets page.** The three jobs (`bookstore`, `node`, `prometheus`) are listed with 1/1, 4/4 and 1/1 targets UP. Each row shows the scraped endpoint, the time since the last scrape and the labels added in `prometheus.yml` (`tier`, `env`, `role`) next to the automatic `job` and `instance`.
 
 ![Status → Targets, 6/6 targets UP with tier, env and role](images/targets.png)
 
@@ -249,31 +255,47 @@ done
 | Lookups | `sum by (result) (rate(bookstore_books_lookups_total[5m]))` | `found` and `not_found` about 0.55/s each |
 | Catalog size | `bookstore_catalog_size` | 7 (2 initial books + 5 created) |
 
-Notes on the results:
-- `/books/{id}` has twice the throughput of `/books` because the loop requests two ids (`1` and `999`) per list request.
-- The 0.1 req/s on `/actuator/prometheus` is Prometheus itself, one scrape every 10 s.
-- `found` and `not_found` are equal because each iteration looks up one existing and one missing id.
-- `increase()` can return decimals (5.06) because it extrapolates to the whole window.
+**`up`.** One series per target, all with value `1`. The labels show which job and tier each target belongs to.
 
 ![up](images/promql-up.png)
 
+**`sum by (tier) (up)`.** The same data grouped by the `tier` label: 1 application target, 4 infrastructure targets and 1 monitoring target UP. This is the query that separates application from infrastructure services.
+
 ![sum by (tier) (up)](images/promql-up-tier.png)
+
+**CPU usage per VM.** `rate()` of the idle CPU time over 5 minutes, turned into a busy percentage. All VMs are below 4%, as expected for a lab environment with light traffic.
 
 ![CPU usage per VM](images/promql-cpu.png)
 
+**Memory usage per VM.** Between 27% (monitor) and 43% (db). The db VM has the highest share because it has only 1 GB and runs a JVM (the H2 server).
+
 ![memory usage per VM](images/promql-memory.png)
+
+**JVM heap of the Bookstore.** About 43.6 MB of heap in use, summed over all heap pools. Only the app target appears, since it is the only JVM that exposes JVM metrics.
 
 ![JVM heap used](images/promql-heap.png)
 
+**Garbage collection time.** About 0.0002 seconds of GC pause per second (0.02% of the time), all from G1 young-generation collections. GC is not a bottleneck.
+
 ![JVM GC pause rate](images/promql-gc.png)
+
+**Requests per second by endpoint.** With the traffic loop running: `/books/{id}` about 3.2 req/s (two lookups per iteration), `/books` about 1.6 req/s and `/actuator/prometheus` 0.1 req/s, which is Prometheus scraping every 10 s. Spring groups all ids under the template `/books/{id}`, which keeps the number of series small.
 
 ![requests per second by uri](images/promql-throughput.png)
 
+**Average latency of `/books`.** The GET series is about 0.016 s (16 ms). The POST series is `NaN` because there were no POST requests in the last minute (0 divided by 0).
+
 ![average latency of /books](images/promql-latency.png)
+
+**Books created in the last 15 minutes.** About 5, matching the 5 POST requests. The value has decimals because `increase()` extrapolates to the whole window.
 
 ![increase of bookstore_books_added_total](images/promql-books-added.png)
 
+**Lookups by result.** `found` and `not_found` are both about 0.55/s, because each loop iteration looks up an existing id (1) and a missing one (999). The value is lower than in the throughput query because the window is 5 minutes and includes time before the loop started.
+
 ![lookups by result](images/promql-lookups.png)
+
+**Books in the catalog.** The gauge reads 7: the 2 books inserted at start-up plus the 5 created through the API.
 
 ![bookstore_catalog_size](images/promql-catalog.png)
 
@@ -281,26 +303,27 @@ Notes on the results:
 
 The monitored component stopped was the Bookstore service on the app VM.
 
-**Before the failure:** the `bookstore` target is UP (`bookstore (1/1 up)`).
+**Before the failure.** `bookstore (1/1 up)` and all other targets UP.
 
 ![bookstore 1/1 up](images/targets.png)
 
-
-**During the failure:**
+The failure was caused with:
 
 ```powershell
 vagrant ssh app -c "sudo systemctl stop bookstore"
 ```
 
-After the next scrape, the target is DOWN with `connect: connection refused` and `up{job="bookstore"}` is `0`.
+**During the failure.** After the next scrape (at most 10 s), Prometheus marks the target as DOWN: `bookstore (0/1 up)` in red, state DOWN and the error `dial tcp 192.168.56.42:8080: connect: connection refused`. The VM answers, but nothing listens on port 8080.
 
 ![bookstore 0/1 up, connection refused](images/failure-during-targets.png)
+
+**`up{job="bookstore"}` during the failure.** The value is `0`. This is the series an alert for service unavailability will use in Part 2.
 
 ![up{job="bookstore"} = 0](images/failure-during-up.png)
 
 The `app:9100` target (Node Exporter on the same VM) stayed UP during the failure: the host was healthy and only the application was down. This is the distinction that the `tier` label makes visible.
 
-**After recovery:**
+The service was started again with:
 
 ```powershell
 vagrant ssh app -c "sudo systemctl start bookstore"
@@ -308,7 +331,11 @@ vagrant ssh app -c "sudo systemctl start bookstore"
 
 About 30 seconds later (Spring Boot start-up), the target is UP again. The books created before the failure are still listed after the restart, because the data lives in the H2 server on the db VM and not in the application.
 
+**After recovery.** The PowerShell window shows the `stop` and `start` commands; the `bookstore` target is back to `1/1 up` with no error.
+
 ![bookstore 1/1 up, with the stop and start commands](images/failure-after-targets.png)
+
+**`up{job="bookstore"}` after recovery.** Back to `1`.
 
 ![up{job="bookstore"} = 1](images/failure-after-up.png)
 

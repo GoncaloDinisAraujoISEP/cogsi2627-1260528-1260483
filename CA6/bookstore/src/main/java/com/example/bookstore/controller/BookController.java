@@ -34,7 +34,7 @@ public class BookController {
         this.repo = repo;
         this.assembler = assembler;
 
-        this.booksCreated = Counter.builder("bookstore.books.created")
+        this.booksCreated = Counter.builder("bookstore.books.added")
                 .description("Books created through the API")
                 .register(registry);
         this.lookupsFound = Counter.builder("bookstore.books.lookups")

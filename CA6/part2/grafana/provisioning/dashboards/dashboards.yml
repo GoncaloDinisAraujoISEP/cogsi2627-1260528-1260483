@@ -1,0 +1,15 @@
+# Grafana dashboard provider configuration (Observability as Code).
+# Deployed to /etc/grafana/provisioning/dashboards/dashboards.yml on the monitor VM.
+
+apiVersion: 1
+
+providers:
+  - name: 'CA6 Bookstore Observability'
+    orgId: 1
+    folder: 'CA6 Observability'
+    type: file
+    disableDeletion: false
+    updateIntervalSeconds: 30
+    allowUiUpdates: true
+    options:
+      path: /etc/grafana/provisioning/dashboards/json

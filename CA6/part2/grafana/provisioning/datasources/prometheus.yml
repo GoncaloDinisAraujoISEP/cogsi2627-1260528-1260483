@@ -1,0 +1,13 @@
+# Grafana Prometheus datasource provisioning (Observability as Code).
+# Deployed to /etc/grafana/provisioning/datasources/prometheus.yml on the monitor VM.
+
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    url: http://localhost:9090
+    isDefault: true
+    editable: false

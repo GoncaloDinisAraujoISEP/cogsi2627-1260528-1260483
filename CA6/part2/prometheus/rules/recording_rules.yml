@@ -1,0 +1,36 @@
+# Prometheus recording rules for CA6 Part 2.
+# Precomputes frequently used aggregation-based and rate-based expressions
+# aligned with Part 1 metrics and labels (tier, env, role, job, instance).
+
+groups:
+  - name: infrastructure_aggregations
+    rules:
+      # Aggregation-based: UP target count grouped by tier and environment
+      - record: tier:up:sum
+        expr: sum by (tier, env) (up)
+
+      # Aggregation-based: Memory utilization percentage per VM
+      - record: instance:node_memory_utilization:ratio
+        expr: 100 * (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)
+
+      # Aggregation-based: Total JVM heap memory used by the Bookstore application
+      - record: instance:jvm_heap_used_bytes:sum
+        expr: sum by (job, instance, tier, env, role) (jvm_memory_used_bytes{job="bookstore", area="heap"})
+
+  - name: rate_metrics
+    rules:
+      # Rate-based + aggregation: CPU busy percentage per VM over 5m
+      - record: instance:node_cpu_utilization:rate5m
+        expr: 100 * (1 - avg by (job, instance, tier, env, role) (rate(node_cpu_seconds_total{mode="idle"}[5m])))
+
+      # Rate-based: Bookstore HTTP request throughput (excluding Actuator scrapes)
+      - record: job:http_server_requests:rate1m
+        expr: sum by (job, instance, tier, env, role) (rate(http_server_requests_seconds_count{job="bookstore", uri!~"/actuator.*"}[1m]))
+
+      # Rate-based: Bookstore HTTP 5xx server error rate
+      - record: job:http_server_errors_5xx:rate1m
+        expr: sum by (job, instance, tier, env, role) (rate(http_server_requests_seconds_count{job="bookstore", status=~"5.."}[1m]))
+
+      # Rate-based: Bookstore custom lookup rate by result (found / not_found)
+      - record: bookstore:books_lookups:rate5m
+        expr: sum by (job, instance, tier, env, role, result) (rate(bookstore_books_lookups_total[5m]))

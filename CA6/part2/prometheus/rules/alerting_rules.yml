@@ -1,0 +1,91 @@
+# Prometheus alerting rules for CA6 Part 2.
+# Covers service unavailability, high resource utilization, and abnormal Bookstore behavior.
+# Uses severity labels (warning / critical) routed by Alertmanager.
+
+groups:
+  - name: service_availability
+    rules:
+      - alert: ServiceDown
+        expr: up == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Target {{ $labels.instance }} ({{ $labels.job }}) is down"
+          description: "Prometheus cannot scrape {{ $labels.instance }} (job={{ $labels.job }}, tier={{ $labels.tier }}, role={{ $labels.role }}) for more than 30 seconds."
+
+      - alert: BookstoreTierDegraded
+        expr: tier:up:sum{tier="application"} < 1
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Bookstore application tier has no UP targets"
+          description: "The application tier in env={{ $labels.env }} currently has {{ $value }} UP instances."
+
+  - name: resource_utilization
+    rules:
+      - alert: HighCpuUtilization
+        expr: instance:node_cpu_utilization:rate5m > 80
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High CPU utilization on {{ $labels.instance }}"
+          description: "CPU usage on {{ $labels.instance }} (role={{ $labels.role }}) is {{ printf \"%.1f\" $value }}% (> 80%) for 2 minutes."
+
+      - alert: CriticalCpuUtilization
+        expr: instance:node_cpu_utilization:rate5m > 95
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Critical CPU utilization on {{ $labels.instance }}"
+          description: "CPU usage on {{ $labels.instance }} (role={{ $labels.role }}) is {{ printf \"%.1f\" $value }}% (> 95%) for 1 minute."
+
+      - alert: HighMemoryUtilization
+        expr: instance:node_memory_utilization:ratio > 80
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High memory utilization on {{ $labels.instance }}"
+          description: "Memory usage on {{ $labels.instance }} (role={{ $labels.role }}) is {{ printf \"%.1f\" $value }}% (> 80%) for 2 minutes."
+
+      - alert: CriticalMemoryUtilization
+        expr: instance:node_memory_utilization:ratio > 90
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Critical memory utilization on {{ $labels.instance }}"
+          description: "Memory usage on {{ $labels.instance }} (role={{ $labels.role }}) is {{ printf \"%.1f\" $value }}% (> 90%) for 1 minute."
+
+  - name: bookstore_application
+    rules:
+      - alert: BookstoreHigh5xxErrorRate
+        expr: job:http_server_errors_5xx:rate1m > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "HTTP 5xx errors detected in Bookstore ({{ $labels.instance }})"
+          description: "Bookstore is returning HTTP 5xx responses at {{ printf \"%.2f\" $value }} req/s."
+
+      - alert: BookstoreHighNotFoundRate
+        expr: bookstore:books_lookups:rate5m{result="not_found"} > 0.5
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High rate of missing book lookups in Bookstore"
+          description: "Bookstore is recording {{ printf \"%.2f\" $value }} not_found lookups/s over the last 5 minutes on {{ $labels.instance }}."
+
+      - alert: BookstoreHighLatency
+        expr: histogram_quantile(0.95, sum by (le, job, instance, tier, env, role) (rate(http_server_requests_seconds_bucket{job="bookstore", uri!~"/actuator.*"}[5m]))) > 0.5
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High HTTP p95 latency in Bookstore ({{ $labels.instance }})"
+          description: "95th percentile HTTP request latency in Bookstore is {{ printf \"%.3f\" $value }}s (> 0.5s)."

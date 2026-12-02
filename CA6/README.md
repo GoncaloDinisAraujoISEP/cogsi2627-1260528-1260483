@@ -9,6 +9,8 @@ Relatório técnico e código de infraestrutura para o trabalho **CA6 (Observabi
   - Relatório e tutorial da Parte 1: [`part1/README.md`](part1/README.md)
 - [`part2/`](part2/) — **Parte 2**: Extensão da plataforma com *recording rules*, *alerting rules*, Alertmanager (routing, grouping e severidades), dashboards Grafana com variáveis encadeadas (*drill-down*) e análise de solução alternativa.
   - Relatório e tutorial da Parte 2: [`part2/README.md`](part2/README.md)
+- [`alternative/`](alternative/) — **Solução Alternativa**: Stack **Telegraf + InfluxDB 2.x** via Docker Compose (*Observability as Code*) a monitorizar as 4 VMs da Parte 2 sem repetir Prometheus, Alertmanager ou Grafana.
+  - Tutorial, evidências e comparação técnica: [`alternative/README.md`](alternative/README.md)
 
 ## Autoavaliação do Grupo
 

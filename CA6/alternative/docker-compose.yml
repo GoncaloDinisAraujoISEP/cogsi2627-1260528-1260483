@@ -1,0 +1,44 @@
+services:
+  influxdb:
+    image: influxdb:2.7
+    container_name: ca6-alt-influxdb
+    ports:
+      - "8086:8086"
+    environment:
+      DOCKER_INFLUXDB_INIT_MODE: setup
+      DOCKER_INFLUXDB_INIT_USERNAME: admin
+      DOCKER_INFLUXDB_INIT_PASSWORD: adminpassword
+      DOCKER_INFLUXDB_INIT_ORG: ca6
+      DOCKER_INFLUXDB_INIT_BUCKET: observability
+      DOCKER_INFLUXDB_INIT_RETENTION: 7d
+      DOCKER_INFLUXDB_INIT_ADMIN_TOKEN: ca6-alternative-super-secret-token
+    volumes:
+      - influxdb-data:/var/lib/influxdb2
+      - influxdb-config:/etc/influxdb2
+      - ./influxdb/init-observability.sh:/docker-entrypoint-initdb.d/init-observability.sh:ro
+      - ./influxdb/templates:/etc/influxdb2/templates:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:8086/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    restart: unless-stopped
+
+  telegraf:
+    image: telegraf:1.32
+    container_name: ca6-alt-telegraf
+    depends_on:
+      influxdb:
+        condition: service_healthy
+    environment:
+      INFLUX_TOKEN: ca6-alternative-super-secret-token
+      INFLUX_ORG: ca6
+      INFLUX_BUCKET: observability
+    volumes:
+      - ./telegraf/telegraf.conf:/etc/telegraf/telegraf.conf:ro
+    restart: unless-stopped
+
+volumes:
+  influxdb-data:
+  influxdb-config:

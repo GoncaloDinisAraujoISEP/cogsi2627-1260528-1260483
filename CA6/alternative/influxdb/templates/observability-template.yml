@@ -1,0 +1,328 @@
+apiVersion: influxdata.com/v2alpha1
+kind: Bucket
+metadata:
+  name: observability-downsampled
+spec:
+  name: observability_downsampled
+  retentionRules:
+    - everySeconds: 2592000
+      type: expire
+---
+apiVersion: influxdata.com/v2alpha1
+kind: Variable
+metadata:
+  name: var-tier
+spec:
+  name: tier
+  type: query
+  language: flux
+  query: |
+    import "influxdata/influxdb/schema"
+    schema.tagValues(bucket: "observability", tag: "tier")
+---
+apiVersion: influxdata.com/v2alpha1
+kind: Variable
+metadata:
+  name: var-target-host
+spec:
+  name: target_host
+  type: query
+  language: flux
+  query: |
+    import "influxdata/influxdb/schema"
+    schema.tagValues(
+      bucket: "observability",
+      tag: "target_host",
+      predicate: (r) => r.tier == v.tier
+    )
+---
+apiVersion: influxdata.com/v2alpha1
+kind: Task
+metadata:
+  name: task-downsample-observability
+spec:
+  name: downsample_observability_1m
+  every: 1m
+  offset: 10s
+  query: |
+    from(bucket: "observability")
+      |> range(start: -2m)
+      |> filter(fn: (r) => r._measurement == "prometheus" and (
+          r._field == "node_memory_MemAvailable_bytes" or
+          r._field == "node_memory_MemTotal_bytes" or
+          r._field == "bookstore_catalog_size"
+      ))
+      |> aggregateWindow(every: 1m, fn: mean, createEmpty: false)
+      |> to(bucket: "observability_downsampled", org: "ca6")
+---
+apiVersion: influxdata.com/v2alpha1
+kind: CheckThreshold
+metadata:
+  name: check-bookstore-availability
+spec:
+  name: Bookstore Service Availability
+  every: 30s
+  offset: 0s
+  status: active
+  statusMessageTemplate: "Check: {{ .Check.Name }} is {{ .Level }} (result_code={{ .result_code }})"
+  thresholds:
+    - type: greater
+      value: 0
+      level: CRIT
+  query: |
+    from(bucket: "observability")
+      |> range(start: -1m)
+      |> filter(fn: (r) => r._measurement == "http_response" and r._field == "result_code")
+      |> aggregateWindow(every: 30s, fn: max, createEmpty: false)
+---
+apiVersion: influxdata.com/v2alpha1
+kind: CheckThreshold
+metadata:
+  name: check-high-cpu
+spec:
+  name: High CPU Utilization
+  every: 1m
+  offset: 0s
+  status: active
+  statusMessageTemplate: "Check: {{ .Check.Name }} on {{ .target_host }} is {{ .Level }} ({{ .cpu_busy }}%)"
+  thresholds:
+    - type: greater
+      value: 95
+      level: CRIT
+    - type: greater
+      value: 80
+      level: WARN
+  query: |
+    from(bucket: "observability")
+      |> range(start: -5m)
+      |> filter(fn: (r) => r._measurement == "prometheus" and r._field == "node_cpu_seconds_total" and r.mode == "idle")
+      |> rate(unit: 1s)
+      |> group(columns: ["target_host"])
+      |> mean()
+      |> map(fn: (r) => ({ r with _value: (1.0 - r._value) * 100.0, _field: "cpu_busy" }))
+---
+apiVersion: influxdata.com/v2alpha1
+kind: CheckThreshold
+metadata:
+  name: check-high-memory
+spec:
+  name: High Memory Utilization
+  every: 1m
+  offset: 0s
+  status: active
+  statusMessageTemplate: "Check: {{ .Check.Name }} on {{ .target_host }} is {{ .Level }} ({{ .mem_used_pct }}%)"
+  thresholds:
+    - type: greater
+      value: 90
+      level: CRIT
+    - type: greater
+      value: 80
+      level: WARN
+  query: |
+    from(bucket: "observability")
+      |> range(start: -2m)
+      |> filter(fn: (r) => r._measurement == "prometheus" and r._field == "node_memory_MemAvailable_bytes")
+      |> aggregateWindow(every: 1m, fn: last, createEmpty: false)
+      |> map(fn: (r) => ({ r with _field: "mem_used_pct", _value: (1.0 - float(v: r._value) / 1073741824.0) * 100.0 }))
+---
+apiVersion: influxdata.com/v2alpha1
+kind: CheckDeadman
+metadata:
+  name: check-target-deadman
+spec:
+  name: Target Deadman Check
+  every: 30s
+  offset: 0s
+  status: active
+  level: CRIT
+  reportZero: true
+  staleTime: 2m
+  timeSince: 60s
+  statusMessageTemplate: "Check: {{ .Check.Name }} is {{ .Level }} - no metrics received from {{ .target_host }} in 60s"
+  query: |
+    from(bucket: "observability")
+      |> range(start: -2m)
+      |> filter(fn: (r) => r._measurement == "prometheus" and r._field == "node_load1")
+---
+apiVersion: influxdata.com/v2alpha1
+kind: NotificationEndpointHTTP
+metadata:
+  name: endpoint-local-sink
+spec:
+  name: CA6 Alert Sink (Local)
+  method: POST
+  type: none
+  url: http://localhost:8086/api/v2/write
+  status: active
+---
+apiVersion: influxdata.com/v2alpha1
+kind: NotificationRule
+metadata:
+  name: rule-critical-alerts
+spec:
+  name: Critical Alerts Policy (Fast)
+  endpointName: endpoint-local-sink
+  every: 1m
+  offset: 0s
+  status: active
+  statusRules:
+    - currentLevel: CRIT
+  tagRules: []
+---
+apiVersion: influxdata.com/v2alpha1
+kind: NotificationRule
+metadata:
+  name: rule-warning-alerts
+spec:
+  name: Warning Alerts Policy (Batched)
+  endpointName: endpoint-local-sink
+  every: 5m
+  offset: 0s
+  status: active
+  statusRules:
+    - currentLevel: WARN
+  tagRules: []
+---
+apiVersion: influxdata.com/v2alpha1
+kind: Dashboard
+metadata:
+  name: dashboard-ca6-bookstore
+spec:
+  name: CA6 Bookstore - Telegraf & InfluxDB 2.x
+  description: Alternative Observability-as-Code dashboard replacing Prometheus + Grafana.
+  charts:
+    - kind: Single_Stat
+      name: Bookstore HTTP Status Code
+      xPos: 0
+      yPos: 0
+      width: 4
+      height: 3
+      queries:
+        - query: |
+            from(bucket: "observability")
+              |> range(start: v.timeRangeStart, stop: v.timeRangeStop)
+              |> filter(fn: (r) => r._measurement == "http_response" and r._field == "http_response_code" and r.job == "bookstore")
+              |> last()
+    - kind: Single_Stat
+      name: Book Catalog Size
+      xPos: 4
+      yPos: 0
+      width: 4
+      height: 3
+      queries:
+        - query: |
+            from(bucket: "observability")
+              |> range(start: v.timeRangeStart, stop: v.timeRangeStop)
+              |> filter(fn: (r) => r._measurement == "prometheus" and r._field == "bookstore_catalog_size")
+              |> last()
+    - kind: Single_Stat
+      name: Books Added (Last 15m)
+      xPos: 8
+      yPos: 0
+      width: 4
+      height: 3
+      queries:
+        - query: |
+            from(bucket: "observability")
+              |> range(start: -15m)
+              |> filter(fn: (r) => r._measurement == "prometheus" and r._field == "bookstore_books_added_total")
+              |> spread()
+    - kind: Xy
+      name: CPU Utilization (%) by Host
+      xPos: 0
+      yPos: 3
+      width: 6
+      height: 4
+      axes:
+        - base: "10"
+          name: x
+        - base: "10"
+          name: y
+          suffix: "%"
+      geom: line
+      queries:
+        - query: |
+            from(bucket: "observability")
+              |> range(start: v.timeRangeStart, stop: v.timeRangeStop)
+              |> filter(fn: (r) => r._measurement == "prometheus" and r._field == "node_cpu_seconds_total" and r.mode == "idle")
+              |> filter(fn: (r) => r.target_host == v.target_host)
+              |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)
+              |> derivative(unit: 1s, nonNegative: true)
+              |> group(columns: ["target_host"])
+              |> mean()
+              |> map(fn: (r) => ({ r with _value: (1.0 - r._value) * 100.0 }))
+    - kind: Xy
+      name: Memory Utilization (%) by Host
+      xPos: 6
+      yPos: 3
+      width: 6
+      height: 4
+      axes:
+        - base: "10"
+          name: x
+        - base: "10"
+          name: y
+          suffix: "%"
+      geom: line
+      queries:
+        - query: |
+            avail = from(bucket: "observability")
+              |> range(start: v.timeRangeStart, stop: v.timeRangeStop)
+              |> filter(fn: (r) => r._measurement == "prometheus" and r._field == "node_memory_MemAvailable_bytes" and r.target_host == v.target_host)
+              |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)
+
+            total = from(bucket: "observability")
+              |> range(start: v.timeRangeStart, stop: v.timeRangeStop)
+              |> filter(fn: (r) => r._measurement == "prometheus" and r._field == "node_memory_MemTotal_bytes" and r.target_host == v.target_host)
+              |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)
+
+            join(tables: {avail: avail, total: total}, on: ["_time", "target_host"])
+              |> map(fn: (r) => ({
+                  _time: r._time,
+                  target_host: r.target_host,
+                  _value: (1.0 - float(v: r._value_avail) / float(v: r._value_total)) * 100.0
+              }))
+    - kind: Xy
+      name: Bookstore HTTP Request Rate (req/s)
+      xPos: 0
+      yPos: 7
+      width: 6
+      height: 4
+      axes:
+        - base: "10"
+          name: x
+        - base: "10"
+          name: y
+          suffix: " req/s"
+      geom: line
+      queries:
+        - query: |
+            from(bucket: "observability")
+              |> range(start: v.timeRangeStart, stop: v.timeRangeStop)
+              |> filter(fn: (r) => r._measurement == "prometheus" and r._field == "http_server_requests_seconds_count" and r.job == "bookstore")
+              |> aggregateWindow(every: 1m, fn: last, createEmpty: false)
+              |> derivative(unit: 1s, nonNegative: true)
+              |> group(columns: ["uri", "method"])
+              |> sum()
+    - kind: Xy
+      name: Book Lookups Rate by Result
+      xPos: 6
+      yPos: 7
+      width: 6
+      height: 4
+      axes:
+        - base: "10"
+          name: x
+        - base: "10"
+          name: y
+          suffix: " req/s"
+      geom: line
+      queries:
+        - query: |
+            from(bucket: "observability")
+              |> range(start: v.timeRangeStart, stop: v.timeRangeStop)
+              |> filter(fn: (r) => r._measurement == "prometheus" and r._field == "bookstore_books_lookups_total")
+              |> aggregateWindow(every: 1m, fn: last, createEmpty: false)
+              |> derivative(unit: 1s, nonNegative: true)
+              |> group(columns: ["result"])
+              |> sum()

@@ -1,4 +1,4 @@
-# CA6 — Solução Alternativa de Observabilidade (Telegraf + InfluxDB 2.x)
+# CA6 - Solução Alternativa de Observabilidade (Telegraf + InfluxDB 2.x)
 
 Tutorial Reproduzível, Dossier de Validação, Resolução de Problemas e Análise Comparativa
 
@@ -88,7 +88,7 @@ vagrant ssh db -c "sudo ufw allow from 192.168.56.1 to any port 9100 proto tcp"
 
 ![Estado das VMs Vagrant](images/01-vagrant-status.png)
 
-**Figura 1 — Estado das 4 máquinas virtuais Vagrant (`vagrant status`)**
+**Figura 1 - Estado das 4 máquinas virtuais Vagrant (`vagrant status`)**
 
 Verificação do estado *running* das VMs `db`, `app`, `proxy` e `monitor` no VirtualBox antes do arranque da stack alternativa, após autorização da porta `9100` na VM `db` para o gateway `192.168.56.1`.
 
@@ -122,7 +122,7 @@ Após a correção do template e a criação limpa dos volumes, ambos os content
 
 ![Arranque dos contentores](images/02-docker-compose-up.png)
 
-**Figura 2 — Arranque e estado dos contentores (`docker compose up -d` e `docker ps`)**
+**Figura 2 - Arranque e estado dos contentores (`docker compose up -d` e `docker ps`)**
 
 Contentor `ca6-alt-influxdb` em estado *healthy* (porta `8086`) e `ca6-alt-telegraf` ativo (*Up*), comprovando a inicialização limpa da stack sem erros.
 
@@ -136,25 +136,25 @@ De seguida, aceder a **<http://localhost:8086>** no browser e autenticar com `ad
 
 ![InfluxDB Data Explorer](images/03-influxdb-data-explorer.png)
 
-**Figura 3 — Data Explorer do InfluxDB 2.x com buckets e medições recolhidas**
+**Figura 3 - Data Explorer do InfluxDB 2.x com buckets e medições recolhidas**
 
 Listagem dos buckets `observability`, `observability_downsampled`, `_monitoring` e `_tasks`, com as medições `http_response` e `prometheus` disponíveis para consulta.
 
 ![InfluxDB Checks](images/04-influxdb-checks.png)
 
-**Figura 4 — Alertas (Checks): os 4 checks provisionados automaticamente via código**
+**Figura 4 - Alertas (Checks): os 4 checks provisionados automaticamente via código**
 
 Visualização de *Bookstore Service Availability*, *High CPU Utilization*, *High Memory Utilization* e *Target Deadman Check* ativos e com execuções registadas.
 
 ![InfluxDB Notification Rules](images/05-influxdb-notification-rules.png)
 
-**Figura 5 — Alertas (Notification Rules): políticas de notificação configuradas**
+**Figura 5 - Alertas (Notification Rules): políticas de notificação configuradas**
 
 Regras *Critical Alerts Policy (Fast)* (`every: 1m`) e *Warning Alerts Policy (Batched)* (`every: 5m`) ativas e associadas ao endpoint local.
 
 ![Dashboard InfluxDB](images/06-influxdb-dashboard.png)
 
-**Figura 6 — Dashboard provisionado: CA6 Bookstore - Telegraf & InfluxDB 2.x**
+**Figura 6 - Dashboard provisionado: CA6 Bookstore - Telegraf & InfluxDB 2.x**
 
 Vista do dashboard com variáveis de *drill-down* (`target_host=app`, `tier=application`), cartões de estado (HTTP `200`, catálogo com 2 livros) e evolução da utilização de memória.
 
@@ -186,7 +186,7 @@ A medição instantânea via `docker stats --no-stream` confirma um consumo mode
 
 ![Docker stats](images/07-docker-stats.png)
 
-**Figura 7 — Consumo de CPU e memória dos contentores (`docker stats --no-stream`)**
+**Figura 7 - Consumo de CPU e memória dos contentores (`docker stats --no-stream`)**
 
 `ca6-alt-telegraf` a utilizar `321.6 MiB` (`2.03%` de `15.47 GiB`) e `0.07%` de CPU; `ca6-alt-influxdb` a utilizar `162.8 MiB` (`1.03%` de `15.47 GiB`) e `0.32%` de CPU.
 

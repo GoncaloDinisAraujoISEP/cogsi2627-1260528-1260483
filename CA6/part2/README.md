@@ -1,4 +1,4 @@
-# CA6 — Parte 2: Observabilidade como Código (Prometheus, Alertmanager e Grafana)
+# CA6 - Parte 2: Observabilidade como Código (Prometheus, Alertmanager e Grafana)
 
 Este guia documenta, em formato de tutorial passo a passo, a extensão da plataforma de monitorização da Parte 1 para uma solução completa de **Observabilidade como Código** (*Observability as Code*) com **regras de gravação e alerta no Prometheus**, **encaminhamento e agrupamento no Alertmanager** e **dashboards reutilizáveis no Grafana**, mantendo toda a infraestrutura reproduzível a partir do repositório com `vagrant up`.
 
@@ -128,14 +128,14 @@ scrape_configs:
 As *recording rules* em [`prometheus/rules/recording_rules.yml`](prometheus/rules/recording_rules.yml) pré-calculam expressões PromQL frequentes e dispendiosas a cada `15s`, mantendo as labels `job`, `instance`, `tier`, `env` e `role` para que possam ser filtradas nos dashboards e reutilizadas nos alertas:
 
 - **Regras baseadas em agregação (`infrastructure_aggregations`)**:
-  - `tier:up:sum` — número de alvos `UP` agrupados por `tier` e `env`.
-  - `instance:node_memory_utilization:ratio` — percentagem de RAM utilizada por instância.
-  - `instance:jvm_heap_used_bytes:sum` — soma da memória *heap* da JVM utilizada pela Bookstore.
+  - `tier:up:sum` - número de alvos `UP` agrupados por `tier` e `env`.
+  - `instance:node_memory_utilization:ratio` - percentagem de RAM utilizada por instância.
+  - `instance:jvm_heap_used_bytes:sum` - soma da memória *heap* da JVM utilizada pela Bookstore.
 - **Regras baseadas em taxa (`rate_metrics`)**:
-  - `instance:node_cpu_utilization:rate5m` — percentagem média de CPU ocupada nos últimos 5 minutos.
-  - `job:http_server_requests:rate1m` — taxa total de pedidos HTTP à Bookstore (excluindo `/actuator/**`).
-  - `job:http_server_errors_5xx:rate1m` — taxa de erros HTTP `5xx` na Bookstore.
-  - `bookstore:books_lookups:rate5m` — taxa de pesquisas por ID (`found` vs `not_found`) da métrica personalizada `bookstore_books_lookups_total`.
+  - `instance:node_cpu_utilization:rate5m` - percentagem média de CPU ocupada nos últimos 5 minutos.
+  - `job:http_server_requests:rate1m` - taxa total de pedidos HTTP à Bookstore (excluindo `/actuator/**`).
+  - `job:http_server_errors_5xx:rate1m` - taxa de erros HTTP `5xx` na Bookstore.
+  - `bookstore:books_lookups:rate5m` - taxa de pesquisas por ID (`found` vs `not_found`) da métrica personalizada `bookstore_books_lookups_total`.
 
 ```yaml
 groups:
@@ -364,19 +364,19 @@ Aceder a <http://192.168.56.44:9090> no browser:
 
 ![Prometheus Targets UP](images/01-prometheus-targets.png)
 
-***Figura 1** — Prometheus Targets: todos os 7 alvos monitorizados ativos (UP) e etiquetados por `tier`/`role`.*
+***Figura 1** - Prometheus Targets: todos os 7 alvos monitorizados ativos (UP) e etiquetados por `tier`/`role`.*
 
 ![Prometheus Alerts Normal](images/02-prometheus-alerts-normal.png)
 
-***Figura 2** — Prometheus Alerts (Estado Normal): todas as 9 regras de alerta carregadas e inativas (verde).*
+***Figura 2** - Prometheus Alerts (Estado Normal): todas as 9 regras de alerta carregadas e inativas (verde).*
 
 ![Prometheus Rules Part 1](images/03-prometheus-rules-1.png)
 
-***Figura 3** — Prometheus Rules (Aplicação e Recursos): grupos `bookstore_application` e `resource_utilization` em estado OK.*
+***Figura 3** - Prometheus Rules (Aplicação e Recursos): grupos `bookstore_application` e `resource_utilization` em estado OK.*
 
 ![Prometheus Rules Part 2](images/04-prometheus-rules-2.png)
 
-***Figura 4** — Prometheus Rules (Disponibilidade e Recording Rules): grupos `service_availability`, `infrastructure_aggregations` e `rate_metrics` em estado OK.*
+***Figura 4** - Prometheus Rules (Disponibilidade e Recording Rules): grupos `service_availability`, `infrastructure_aggregations` e `rate_metrics` em estado OK.*
 
 ### Passo 3: Validar o Alertmanager
 
@@ -389,7 +389,7 @@ vagrant ssh monitor -c "amtool --alertmanager.url=http://localhost:9093 alert"
 
 ![Alertmanager Status](images/05-alertmanager-status.png)
 
-***Figura 5** — Interface web / estado do Alertmanager ativo na porta 9093 da VM `monitor`.*
+***Figura 5** - Interface web / estado do Alertmanager ativo na porta 9093 da VM `monitor`.*
 
 ### Passo 4: Validar o Dashboard Grafana e o Drill-Down
 
@@ -400,11 +400,11 @@ Aceder a <http://192.168.56.44:3000> (credenciais padrão `admin` / `admin`) e a
 
 ![Grafana Dashboard Normal](images/06-grafana-normal.png)
 
-***Figura 6** — Grafana Dashboard (Vista Global Normal): 7 alvos UP distribuídos pelas 3 camadas, recursos estáveis e métricas da JVM saudáveis.*
+***Figura 6** - Grafana Dashboard (Vista Global Normal): 7 alvos UP distribuídos pelas 3 camadas, recursos estáveis e métricas da JVM saudáveis.*
 
 ![Grafana Drill-Down Application](images/07-grafana-drilldown.png)
 
-***Figura 7** — Grafana Drill-Down (`Group / Tier = application`): filtragem dinâmica isolando exclusivamente o serviço `bookstore` (`app:8080`).*
+***Figura 7** - Grafana Drill-Down (`Group / Tier = application`): filtragem dinâmica isolando exclusivamente o serviço `bookstore` (`app:8080`).*
 
 ### Passo 5: Gerar Tráfego HTTP e Validar Throughput e Latência
 
@@ -419,7 +419,7 @@ done
 
 ![Grafana HTTP Traffic](images/08-grafana-traffic.png)
 
-***Figura 8** — Grafana sob Tráfego HTTP: registo imediato do pico de *Request Throughput* (~4.5 req/s) e da latência HTTP p95 (~14 ms).*
+***Figura 8** - Grafana sob Tráfego HTTP: registo imediato do pico de *Request Throughput* (~4.5 req/s) e da latência HTTP p95 (~14 ms).*
 
 ---
 
@@ -443,15 +443,15 @@ vagrant ssh app -c "sudo systemctl start bookstore"
 
 ![Prometheus Alerts Pending](images/09-prometheus-alerts-pending.png)
 
-***Figura 9** — Fase *Pending*: Prometheus deteta a falha de scrape (`up == 0`) e coloca `ServiceDown` em estado *Pending* (amarelo) durante a janela `for: 30s`.*
+***Figura 9** - Fase *Pending*: Prometheus deteta a falha de scrape (`up == 0`) e coloca `ServiceDown` em estado *Pending* (amarelo) durante a janela `for: 30s`.*
 
 ![Prometheus Alerts Firing](images/10-prometheus-alerts-firing.png)
 
-***Figura 10** — Fase *Firing*: após ultrapassar a duração `for`, `ServiceDown` (`critical`) e `BookstoreTierDegraded` (`warning`) disparam a vermelho.*
+***Figura 10** - Fase *Firing*: após ultrapassar a duração `for`, `ServiceDown` (`critical`) e `BookstoreTierDegraded` (`warning`) disparam a vermelho.*
 
 ![Grafana ServiceDown](images/11-grafana-servicedown.png)
 
-***Figura 11** — Investigação no Grafana (`ServiceDown`): redução imediata para 6 UP Targets, com o indicador da camada `application` a passar para `0` a vermelho.*
+***Figura 11** - Investigação no Grafana (`ServiceDown`): redução imediata para 6 UP Targets, com o indicador da camada `application` a passar para `0` a vermelho.*
 
 ### Cenário 2: Sobrecarga de CPU e Recuperação Total
 
@@ -463,11 +463,11 @@ vagrant ssh app -c "timeout 180 bash -c 'yes > /dev/null & yes > /dev/null & wai
 
 ![Grafana Failure & CPU Spike](images/12-grafana-cpu-spike.png)
 
-***Figura 12** — Correlação Múltipla no Grafana: queda de disponibilidade (`application: 0` a vermelho) acompanhada de pico de utilização de CPU na VM `app` (81.6%).*
+***Figura 12** - Correlação Múltipla no Grafana: queda de disponibilidade (`application: 0` a vermelho) acompanhada de pico de utilização de CPU na VM `app` (81.6%).*
 
 ![Prometheus Alerts Resolved](images/13-prometheus-alerts-resolved.png)
 
-***Figura 13** — Fase *Resolved* (`Inactive 9`): após reiniciar o serviço `bookstore` e cessar a carga de CPU, todos os alertas regressam automaticamente ao estado normal (verde).*
+***Figura 13** - Fase *Resolved* (`Inactive 9`): após reiniciar o serviço `bookstore` e cessar a carga de CPU, todos os alertas regressam automaticamente ao estado normal (verde).*
 
 ---
 
@@ -514,5 +514,5 @@ git push origin refs/tags/ca6-part2 -f
 
 | Elemento | Número | Contribuição Principal | Autoavaliação (%) |
 |---|---|---|---|
-| Gonçalo Dinis Araújo | `1260528` | CA6 Parte 1 — Instrumentação Spring Boot/Actuator, Node Exporter e configuração base do Prometheus | 50% |
-| Pedro Barbosa | `1260483` | CA6 Parte 2 — Recording/Alerting Rules, Alertmanager, Dashboards Grafana, Simulação de Falhas e Relatório | 50% |
+| Gonçalo Dinis Araújo | `1260528` | CA6 Parte 1 - Instrumentação Spring Boot/Actuator, Node Exporter e configuração base do Prometheus | 50% |
+| Pedro Barbosa | `1260483` | CA6 Parte 2 - Recording/Alerting Rules, Alertmanager, Dashboards Grafana, Simulação de Falhas e Relatório | 50% |

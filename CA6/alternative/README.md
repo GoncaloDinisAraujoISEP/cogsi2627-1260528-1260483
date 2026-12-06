@@ -1,20 +1,14 @@
-# CA6 - Solução Alternativa de Observabilidade (Telegraf + InfluxDB 2.x)
+# CA6 — Solução Alternativa de Observabilidade (Telegraf + InfluxDB 2.x)
 
-Tutorial Reproduzível, Dossier de Validação, Resolução de Problemas e Análise Comparativa
+Este diretório implementa uma solução alternativa de *Observability as Code* baseada em **Telegraf 1.32** e **InfluxDB 2.7** (executada via Docker Compose em `CA6/alternative/`), substituindo integralmente a stack da Parte 2 (**Prometheus + Alertmanager + Grafana**) sem repetir nenhuma dessas ferramentas e monitorizando os mesmos endpoints das 4 VMs Vagrant (`192.168.56.41` a `.44`) e da aplicação Bookstore.
 
-## 1. Estado da Validação e Resumo Executivo
+## 1. Resumo da Implementação
 
-> **Veredito Técnico: Validação Funcional Concluída**
->
-> A stack alternativa baseada em **Telegraf 1.32 + InfluxDB 2.7** (executada via Docker Compose em `CA6/alternative/`) arrancou com sucesso, aplicou automaticamente o template de *Observability as Code* e recolheu telemetria das 4 VMs Vagrant (`192.168.56.41` a `.44`) e da aplicação Bookstore sem alterar o código da aplicação nem os ficheiros base da Parte 2.
-
-Para atingir o nível máximo de avaliação no CA6 sem duplicar ferramentas da Parte 2 (Prometheus, Alertmanager e Grafana), foi adotada uma arquitetura composta por dois contentores no anfitrião (gateway `192.168.56.1`) que fazem *scrape* às métricas dos servidores e da Bookstore nas máquinas virtuais.
-
-| Componente / Critério | Estado | Evidência / Observação |
+| Componente / Critério | Estado | Observação |
 |---|---|---|
 | **VMs Vagrant (Parte 2)** | Ativas (`running`) | `db` (.41), `app` (.42), `proxy` (.43) e `monitor` (.44) em execução no VirtualBox. |
-| **Firewall VM `db` (`:9100`)** | Autorizada (`.1`) | Regra `ufw` adicionada para permitir *scrape* de `192.168.56.1` na porta `9100`. |
-| **Contentores Docker** | Healthy / Up | `ca6-alt-influxdb` (`healthy`) e `ca6-alt-telegraf` (`Up`) ativos e operacionais. |
+| **Firewall VM `db` (`:9100`)** | Autorizada (`.1`) | Regra `ufw` adicionada para permitir *scrape* a partir de `192.168.56.1` na porta `9100`. |
+| **Contentores Docker** | Healthy / Up | `ca6-alt-influxdb` (`healthy`) e `ca6-alt-telegraf` (`Up`) operacionais. |
 | **Provisionamento IaC** | Aplicado via template | Buckets, Flux task, variáveis, 4 *checks*, 2 *notification rules* e dashboard criados. |
 
 ---
@@ -48,14 +42,15 @@ Para atingir o nível máximo de avaliação no CA6 sem duplicar ferramentas da 
 ```text
 CA6/alternative/
 ├── docker-compose.yml                              # Orquestração InfluxDB 2.7 + Telegraf 1.32
+├── env.example                                     # Modelo de variáveis de ambiente (copiar para .env)
 ├── telegraf/
 │   └── telegraf.conf                               # Scraping das 4 VMs (:9100, :8080/actuator/prometheus, :80/books)
 ├── influxdb/
 │   ├── init-observability.sh                       # Script de inicialização automática no primeiro arranque
 │   └── templates/
 │       └── observability-template.yml              # Template IaC: bucket, task, variáveis, checks, regras e dashboard
-├── images/                                         # Capturas de ecrã de validação (01 a 07)
-└── README.md                                       # Este tutorial e relatório comparativo
+├── images/                                         # Capturas de ecrã de validação (01 a 07 + falha)
+└── README.md                                       # Este tutorial, comparação e reflexão
 ```
 
 ### Mapeamento de Componentes face à Parte 2
@@ -99,20 +94,31 @@ Durante os primeiros testes de arranque do `influxdb:2.7`, o script `init-observ
 - **`NotificationEndpointHTTP`:** o campo `type` num `NotificationEndpointHTTP` define o método de autenticação (`basic`, `bearer` ou `none`) e não o protocolo HTTP; a substituição de `type: http` por `type: none` resolveu a validação do endpoint local.
 - **`CheckThreshold` `check-high-memory`:** o motor de *checks* do InfluxDB 2.x exige que a consulta Flux devolva um único campo (`_field`) e estrutura compatível; a substituição da junção com `join()` por uma consulta de campo único (`node_memory_MemAvailable_bytes` com `aggregateWindow` e `map` para `mem_used_pct`) permitiu criar o *check* sem erro de múltiplos campos.
 
-### Passo 2: Arrancar a Stack Alternativa (Telegraf + InfluxDB 2.x)
+### Passo 2: Configurar Variáveis e Arrancar a Stack Alternativa
+
+As credenciais e o token não ficam *hardcoded* em `docker-compose.yml`, sendo lidos a partir de um ficheiro local `.env` (ignorado pelo Git). Para reproduzir o ambiente:
 
 ```powershell
 cd ..\alternative
+copy env.example .env
+```
+
+Preencher o ficheiro `.env` com os valores de acesso do laboratório (ou manter os seguintes valores para reprodução imediata):
+
+- `INFLUX_USER=admin`
+- `INFLUX_PASSWORD=adminpassword`
+- `INFLUX_ORG=ca6`
+- `INFLUX_BUCKET=observability`
+- `INFLUX_TOKEN=ca6-alternative-super-secret-token`
+
+De seguida, arrancar os contentores:
+
+```powershell
 docker compose up -d
 docker ps
 ```
 
-No primeiro arranque, o contentor `ca6-alt-influxdb` executa automaticamente o setup inicial:
-- **Organização:** `ca6`
-- **Bucket principal:** `observability` (retenção de 7 dias)
-- **Utilizador / Password:** `admin` / `adminpassword`
-- **Token:** `ca6-alternative-super-secret-token`
-- **Provisionamento IaC:** executa [`init-observability.sh`](influxdb/init-observability.sh), aplicando [`observability-template.yml`](influxdb/templates/observability-template.yml) via `influx apply --force yes`.
+No primeiro arranque, o contentor `ca6-alt-influxdb` inicializa a organização `ca6`, o bucket `observability` (retenção de 7 dias) e executa [`init-observability.sh`](influxdb/init-observability.sh), aplicando [`observability-template.yml`](influxdb/templates/observability-template.yml) via `influx apply --force yes`.
 
 ---
 
@@ -158,7 +164,7 @@ Regras *Critical Alerts Policy (Fast)* (`every: 1m`) e *Warning Alerts Policy (B
 
 Vista do dashboard com variáveis de *drill-down* (`target_host=app`, `tier=application`), cartões de estado (HTTP `200`, catálogo com 2 livros) e evolução da utilização de memória.
 
-### Passo 3 (Opcional): Testar Tráfego HTTP e Simulação de Falha
+### Passo 3: Testar Tráfego HTTP e Simulação de Falha
 
 Para validar o comportamento dinâmico do dashboard e do *check* `Bookstore Service Availability`:
 
@@ -171,16 +177,20 @@ done
 ```
 
 ```powershell
-# Simular falha na Bookstore e validar o check CRIT no InfluxDB UI
+# Simular falha na Bookstore e validar o check CRIT no InfluxDB UI (Alerts -> Alert History)
 cd ..\part2
 vagrant ssh app -c "sudo systemctl stop bookstore"
-# Aguardar ~30-60s e observar "Bookstore Service Availability" em CRIT
+# Aguardar ~30-60s e observar "Bookstore Service Availability" a passar de OK para CRIT
 vagrant ssh app -c "sudo systemctl start bookstore"
+# Aguardar ~30-60s e observar o regresso ao estado OK
 ```
+
+![InfluxDB Alert History](images/08-influxdb-alert-history.png)
+**Figura X - Histórico de estados de alertas (Alerts → Alert History) no InfluxDB UI a evidenciar a transição completa do check `Bookstore Service Availability`: estado inicial `ok` (23:08:00), disparo de alerta crítico `crit` após a paragem do serviço `bookstore` (23:08:30) e retorno automático a `ok` após a sua reposição (23:09:30).**
 
 ---
 
-## 5. Consumo de Recursos, Comparação e Limitações
+## 5. Consumo de Recursos e Comparação face à Parte 2
 
 A medição instantânea via `docker stats --no-stream` confirma um consumo moderado e previsível dos dois contentores no anfitrião, sem sobrecarregar as VMs Vagrant existentes.
 
@@ -190,17 +200,35 @@ A medição instantânea via `docker stats --no-stream` confirma um consumo mode
 
 `ca6-alt-telegraf` a utilizar `321.6 MiB` (`2.03%` de `15.47 GiB`) e `0.07%` de CPU; `ca6-alt-influxdb` a utilizar `162.8 MiB` (`1.03%` de `15.47 GiB`) e `0.32%` de CPU.
 
-| Dimensão | Parte 2 (Prometheus + Alertmanager + Grafana) | Alternativa (Telegraf + InfluxDB 2.x) |
-|---|---|---|
-| **Recolha & TSDB** | Pull nativo do Prometheus com TSDB local. | Push do Telegraf (`inputs.prometheus` e `http_response`) para buckets InfluxDB 2.x. |
-| **Regras & Alertas** | *Recording/alerting rules* em YAML + Alertmanager. | Flux *tasks* para *downsampling* + *Checks* e *Notification Rules* nativos no InfluxDB. |
-| **Dashboards** | Grafana com dashboards JSON e variáveis. | Dashboards nativos do InfluxDB 2.x provisionados via template YAML e variáveis Flux. |
-| **Recursos Observados** | Serviços dedicados na VM `monitor`. | InfluxDB: ~`162.8 MiB` RAM / `0.32%` CPU; Telegraf: ~`321.6 MiB` RAM / `0.07%` CPU (host). |
-| **Limitações** | Requer 3 ferramentas distintas e mais formatos. | Sem `inhibit_rules` entre *checks* distintos; sintaxe Flux mais verbosa para joins/quantis. |
+### 5.1. Monitorização (Recolha e Métricas): Telegraf vs. Prometheus
 
-### Requisitos Não Cobertos e Limitações Justificadas
+- **Modelo de recolha:** o Prometheus funciona por *pull* direto aos alvos e armazena cada série pelo nome da métrica e respetivas *labels*; nesta alternativa, o Telegraf faz *scrape* periódico aos mesmos endpoints (`/metrics` e `/actuator/prometheus`) e envia os dados por *push* para o InfluxDB 2.x (`metric_version = 2`), acrescentando sondas HTTP nativas (`[[inputs.http_response]]`) em substituição da métrica `up`.
+- **Pré-computação:** em vez de *recording rules* em PromQL (`recording_rules.yml`), o InfluxDB utiliza uma *Flux Task* agendada (`downsample_observability_1m`) que agrega dados para o bucket `observability_downsampled`.
+- **Pegada de recursos:** os dois contentores consumiram em conjunto ~`484.4 MiB` de RAM e `< 0.4%` de CPU no anfitrião, mantendo a carga fora das VMs de aplicação e base de dados.
 
-1. **Inibição entre alertas distintos (`inhibit_rules`)**: ao contrário do Alertmanager da Parte 2, o motor de *Checks* do InfluxDB 2.x não suporta regras de inibição cruzadas (ex.: suprimir alertas `High CPU` quando o `Target Deadman Check` dispara para o mesmo host), embora um único `CheckThreshold` com múltiplos níveis (`WARN` e `CRIT`) transite de estado sem duplicar registos.
-2. **Percentil p95 de latência HTTP a partir de histogramas Prometheus**: os buckets cumulativos `_bucket{le=...}` expostos pelo Spring Boot Actuator são ingeridos pelo Telegraf (`metric_version = 2`), mas o cálculo equivalente a `histogram_quantile(0.95, ...)` em Flux exige manipulação avançada de buckets; por esse motivo o dashboard alternativo foca-se na taxa de pedidos HTTP, códigos de estado e métricas de negócio.
-3. **Cálculo percentual em `check-high-memory`**: devido à restrição *single-field* do `CheckThreshold` no InfluxDB 2.x (que impede `join()` entre `MemAvailable` e `MemTotal`), o *check* estima a percentagem usada sobre `1 GiB` de referência a partir de `node_memory_MemAvailable_bytes`, enquanto o gráfico do dashboard apresenta o cálculo exato por host via `join()`.
-4. **Entrega externa de notificações e regra `ufw` na `db`**: tal como na Parte 2, o endpoint HTTP de notificação (`endpoint-local-sink`) atua apenas como destino local de validação (sem SMTP/Slack externo), e a execução dos contentores no anfitrião requer a abertura explícita da porta `9100` para o gateway `192.168.56.1` na VM `db`.
+### 5.2. Alertas: InfluxDB Checks & Notification Rules vs. Prometheus Rules & Alertmanager
+
+- **Separação de responsabilidades:** na Parte 2, o Prometheus avalia regras (`alerting_rules.yml`) e delega o agrupamento, encaminhamento e inibição ao Alertmanager (`alertmanager.yml`). No InfluxDB 2.x, tudo vive na mesma plataforma através de *Checks* (`CheckThreshold`, `CheckDeadman`) e *Notification Rules*.
+- **Políticas por severidade:** foi possível replicar a diferenciação temporal entre severidades (`Critical Alerts Policy (Fast)` a cada `1m` e `Warning Alerts Policy (Batched)` a cada `5m`), mas sem suporte nativo a agrupamento dinâmico por *labels* (`group_by`) nem a regras de inibição entre *checks* distintos (`inhibit_rules`).
+
+### 5.3. Dashboards: InfluxDB UI vs. Grafana
+
+- **Provisionamento como código:** o Grafana separa *datasource* (`prometheus.yml`), *provider* (`dashboards.yml`) e definição visual (JSON); o InfluxDB 2.x unifica tudo num único template YAML (`observability-template.yml`) aplicado via `influx apply`.
+- **Experiência de consulta e drill-down:** ambos suportam variáveis encadeadas (`tier` → `target_host` no InfluxDB vs. `env` → `tier` → `job` → `instance` no Grafana). Contudo, o Grafana oferece mais tipos de painéis, controlo visual de limiares e maior maturidade na exploração de métricas Prometheus.
+
+### 5.4. Requisitos Não Cobertos e Limitações Justificadas
+
+1. **Inibição entre alertas distintos (`inhibit_rules`):** o motor de *Checks* do InfluxDB 2.x não permite que um *check* (ex.: `Target Deadman Check`) suprima outro *check* separado (ex.: `High CPU Utilization`), embora um único `CheckThreshold` com múltiplos níveis (`WARN` e `CRIT`) transite de estado sem duplicar registos.
+2. **Percentil p95 de latência HTTP a partir de histogramas Prometheus:** embora o Telegraf ingira os buckets `_bucket{le=...}`, o cálculo equivalente a `histogram_quantile(0.95, ...)` em Flux exige manipulação complexa de buckets; por isso, o dashboard alternativo foca-se na taxa de pedidos HTTP, códigos de estado e métricas de negócio.
+3. **Cálculo percentual em `check-high-memory`:** pela restrição *single-field* do `CheckThreshold` no InfluxDB 2.x (que impede `join()` entre `MemAvailable` e `MemTotal`), o *check* estima a percentagem usada sobre `1 GiB` de referência, enquanto o gráfico do dashboard apresenta o cálculo exato por host via `join()`.
+4. **Entrega externa e regra `ufw` na `db`:** tal como na Parte 2, o endpoint HTTP de notificação (`endpoint-local-sink`) serve apenas para validação local (sem SMTP/Slack), e correr o Telegraf no anfitrião exige autorizar `192.168.56.1` na `ufw` da VM `db`.
+
+---
+
+## 6. Reflexão sobre as Diferenças
+
+Na prática, a implementação da alternativa evidenciou diferenças claras entre os dois ecossistemas:
+
+- **PromQL vs. Flux:** escrever consultas de taxa e percentagem de CPU/memória em PromQL revelou-se bastante mais conciso e direto do que em Flux, onde operações equivalentes exigem *pipelines* explícitos com `aggregateWindow()`, `derivative()`, `group()` e `join()`.
+- **Rigidez do schema de *Checks* no InfluxDB 2.x:** os dois erros encontrados no primeiro `influx apply` (`type: none` obrigatório no `NotificationEndpointHTTP` e rejeição do `join()` no `CheckThreshold` com `expected a single field`) mostraram que o motor de alertas do InfluxDB 2.x é mais restritivo quando se trabalha sobre métricas importadas de outros formatos (como Prometheus).
+- **Simplicidade operacional vs. especialização:** o **Telegraf + InfluxDB 2.x** ganha em consolidação (apenas 2 componentes para recolha, TSDB, tasks, alertas e dashboards, e um único formato YAML para provisionamento IaC) e funciona muito bem para equipas pequenas ou pipelines *push* heterogéneos. Já a stack **Prometheus + Alertmanager + Grafana** é superior para arquiteturas baseadas em *pull* de endpoints `/metrics`, oferecendo *alert routing* e inibição muito mais ricos e dashboards mais expressivos.

@@ -229,7 +229,7 @@ O ficheiro [`alertmanager/alertmanager.yml`](alertmanager/alertmanager.yml) rece
 - **Agrupamento base (`route`)**: agrupa por `['alertname', 'job', 'severity']` com `group_wait: 30s`, `group_interval: 5m` e `repeat_interval: 4h`.
 - **Rota `severity="critical"` (`critical-alerts`)**: agrupa por `['alertname', 'instance']` com reação rápida (`group_wait: 10s`, `group_interval: 1m`) e reenvio frequente (`repeat_interval: 30m`).
 - **Rota `severity="warning"` (`warning-alerts`)**: agrupa por `['alertname', 'job']` com janela mais ampla (`group_wait: 1m`, `group_interval: 5m`) e menor frequência (`repeat_interval: 4h`).
-- **Inibição (`inhibit_rules`)**: se um alerta `critical` estiver ativo para o mesmo `alertname` e `instance` (por exemplo, `CriticalCpuUtilization`), o alerta `warning` correspondente (`HighCpuUtilization`) é automaticamente suprimido para evitar ruído duplicado.
+- **Inibição (`inhibit_rules`)**: se um alerta `critical` estiver ativo para uma `instance` (por exemplo, `CriticalCpuUtilization`), os alertas `warning` para a mesma `instance` (como `HighCpuUtilization`) são automaticamente suprimidos (`equal: ['instance']`) para evitar ruído duplicado.
 
 ```yaml
 global:
@@ -264,7 +264,7 @@ inhibit_rules:
       - severity="critical"
     target_matchers:
       - severity="warning"
-    equal: ['alertname', 'instance']
+    equal: ['instance']
 
 receivers:
   - name: 'default-receiver'
@@ -406,6 +406,12 @@ Aceder a <http://192.168.56.44:3000> (credenciais padrão `admin` / `admin`) e a
 
 ***Figura 7** - Grafana Drill-Down (`Group / Tier = application`): filtragem dinâmica isolando exclusivamente o serviço `bookstore` (`app:8080`).*
 
+3. Selecionar também `Instance = db:9100` (após escolher `tier = infrastructure` e `job = node`) para validar o *drill-down* ao nível da instância individual.
+
+![Grafana Drill-Down Instance](images/14-grafana-drilldown-instance.png)
+
+**Figura 7b** — Grafana Drill-Down (`Instance = db:9100`): filtragem ao nível da instância individual.
+
 ### Passo 5: Gerar Tráfego HTTP e Validar Throughput e Latência
 
 Para validar os painéis de tráfego e latência p95 sob carga real, enviar pedidos para o endpoint `/books` através do proxy Nginx (`192.168.56.43`):
@@ -449,17 +455,34 @@ vagrant ssh app -c "sudo systemctl start bookstore"
 
 ***Figura 10** - Fase *Firing*: após ultrapassar a duração `for`, `ServiceDown` (`critical`) e `BookstoreTierDegraded` (`warning`) disparam a vermelho.*
 
+Para verificar o processamento e agrupamento no **Alertmanager**, inspecionar a UI (`http://192.168.56.44:9093`) e a CLI `amtool` enquanto os alertas estão ativos:
+
+```powershell
+vagrant ssh monitor -c "amtool --alertmanager.url=http://localhost:9093 alert query"
+```
+
+![Alertmanager Firing](images/15-alertmanager-firing.png)
+
+***Figura Y** - Alertas ativos no Alertmanager via amtool após paragem da bookstore.*
+
 ![Grafana ServiceDown](images/11-grafana-servicedown.png)
 
 ***Figura 11** - Investigação no Grafana (`ServiceDown`): redução imediata para 6 UP Targets, com o indicador da camada `application` a passar para `0` a vermelho.*
 
-### Cenário 2: Sobrecarga de CPU e Recuperação Total
+### Cenário 2: Sobrecarga de CPU, Inibição e Recuperação Total
 
-Em complemento, gerou-se carga sintética de CPU na VM `app` para observar a correlação múltipla de disponibilidade e saturação de CPU no dashboard antes da recuperação total:
+Em complemento, gerou-se carga sintética de CPU na VM `app` durante tempo suficiente para ultrapassar a média móvel de 5 minutos (`instance:node_cpu_utilization:rate5m`) e as durações `for` (`2m` para `HighCpuUtilization` e `1m` para `CriticalCpuUtilization`), demonstrando a correlação no Grafana e a regra de inibição no Alertmanager (`equal: ['instance']`):
 
 ```powershell
-vagrant ssh app -c "timeout 180 bash -c 'yes > /dev/null & yes > /dev/null & wait'"
+vagrant ssh app -c "timeout 600 bash -c 'yes > /dev/null & yes > /dev/null & wait'"
 ```
+
+> **Prints pendentes (Cenário 2):**
+![Prometheus CPU Firing](images/16-prometheus-cpu-firing.png)
+***Figura Z** - Alertas CriticalCpuUtilization e HighCpuUtilization em Firing no Prometheus.*
+
+![Alertmanager Inhibited](images/17-alertmanager-inhibited.png)
+***Figura X** - Consulta amtool com HighCpuUtilization em estado suppressed (inibido).*
 
 ![Grafana Failure & CPU Spike](images/12-grafana-cpu-spike.png)
 
@@ -471,22 +494,11 @@ vagrant ssh app -c "timeout 180 bash -c 'yes > /dev/null & yes > /dev/null & wai
 
 ---
 
-## 5. Análise de Solução Alternativa de Observabilidade
+## 5. Solução Alternativa de Observabilidade
 
-Embora a stack **Prometheus + Alertmanager + Grafana** seja o padrão *open-source* de referência para monitorização baseada em métricas (*pull model*), foram avaliadas alternativas para o mesmo contexto aplicacional:
+Para cumprir o requisito de análise e implementação de uma solução alternativa sem repetir Prometheus, Alertmanager ou Grafana, foi implementada em [`../alternative/`](../alternative/) uma stack funcional baseada em **Telegraf + InfluxDB 2.x** (executada via Docker Compose contra os mesmos endpoints das 4 VMs `192.168.56.41` a `.44`).
 
-| Critério de Avaliação | Prometheus + Alertmanager + Grafana (Base) | Grafana LGTM Stack (Loki, Grafana, Tempo, Mimir) | Elastic Observability (ELK + APM) | Datadog (SaaS Comercial) |
-|---|---|---|---|---|
-| **Modelo de Recolha** | Pull (HTTP scraping `/actuator/prometheus`, `:9100`) | Push / Pull híbrido (Agents / OpenTelemetry) | Push via Beats / Elastic Agent | Push via Datadog Agent (SaaS) |
-| **Pilares Cobertos** | Métricas + Alertas + Dashboards | Logs + Métricas + Traces + Perfis | Logs + Métricas + Traces + APM | Full-stack (Logs, Métricas, APM, RUM) |
-| **Escalabilidade Long-Term** | TSDB local na VM `monitor` | Alta (armazenamento distribuído em Object Storage) | Alta (cluster Elasticsearch) | Ilimitada (gerida pelo fornecedor) |
-| **Complexidade Operacional** | Baixa / Média (3 serviços leves) | Alta (múltiplos microsserviços) | Elevada (gestão de JVM e índices) | Muito Baixa (zero manutenção de infra) |
-| **Custo de Licenciamento** | 100% Open-Source (Gratuito) | Open-Source (AGPLv3) / Cloud | Freemium / Licenças Enterprise | Custo elevado por host e volume |
-
-### Justificação e Trade-offs
-
-- **Adequação ao cenário**: para uma arquitetura multi-VM de pequena/média dimensão com recursos limitados, Prometheus + Alertmanager + Grafana oferece o melhor equilíbrio entre leveza, reprodutibilidade declarativa em YAML/JSON e custo zero de licenciamento.
-- **Limitações e evolução**: a solução atual armazena métricas apenas na TSDB local da VM `monitor` e não recolhe logs estruturados nem *distributed tracing*. Numa evolução para produção, a adoção de um **OpenTelemetry Collector** a enviar dados para a **Grafana LGTM Stack** (Mimir, Loki e Tempo) permitiria retenção distribuída e correlação entre métricas, logs e traces, preservando integralmente as regras PromQL e os dashboards já criados.
+A documentação completa — incluindo arquitetura, provisionamento automático como código (`observability-template.yml`), comparação detalhada nas vertentes de monitorização, alertas e dashboards, e reflexão sobre as diferenças — encontra-se em [`CA6/alternative/README.md`](../alternative/README.md).
 
 ---
 
@@ -500,19 +512,16 @@ git add CA6/README.md CA6/part2/
 # 2. Registar commit da Parte 2
 git commit -m "docs(ca6-part2): add complete observability-as-code tutorial and evidence"
 
-# 3. Integrar em main e criar a tag ca6-part2
-git checkout main
-git merge part2
-git tag -f ca6-part2
-git push origin main
-git push origin refs/tags/ca6-part2 -f
+# 3. Criar e publicar a tag ca6-part2
+git tag ca6-part2
+git push origin refs/tags/ca6-part2
 ```
 
 ---
 
 ## 7. Autoavaliação do Grupo
 
-| Elemento | Número | Contribuição Principal | Autoavaliação (%) |
-|---|---|---|---|
-| Gonçalo Dinis Araújo | `1260528` | CA6 Parte 1 - Instrumentação Spring Boot/Actuator, Node Exporter e configuração base do Prometheus | 50% |
-| Pedro Barbosa | `1260483` | CA6 Parte 2 - Recording/Alerting Rules, Alertmanager, Dashboards Grafana, Simulação de Falhas e Relatório | 50% |
+| Elemento | Número | Autoavaliação (%) |
+|---|---|---|
+| Gonçalo Dinis Araújo | `1260528` | 50% |
+| Pedro Barbosa | `1260483` | 50% |

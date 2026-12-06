@@ -200,6 +200,19 @@ A medição instantânea via `docker stats --no-stream` confirma um consumo mode
 
 `ca6-alt-telegraf` a utilizar `321.6 MiB` (`2.03%` de `15.47 GiB`) e `0.07%` de CPU; `ca6-alt-influxdb` a utilizar `162.8 MiB` (`1.03%` de `15.47 GiB`) e `0.32%` de CPU.
 
+### Resumo Comparativo Lado a Lado
+
+| Critério | Parte 2 (Prometheus + Alertmanager + Grafana) | Alternativa (Telegraf + InfluxDB 2.x) |
+|---|---|---|
+| **Modelo de recolha** | *Pull* nativo ao endpoint `/metrics` / `/actuator/prometheus` | *Scrape* periódico pelo Telegraf + *push* para InfluxDB 2.x (`inputs.prometheus` + `http_response`) |
+| **Linguagem de query** | **PromQL** (concisa, orientada a séries temporais e taxas) | **Flux** (funcional/pipeline, mais verbosa para joins e derivados) |
+| **Pré-computação** | *Recording rules* (`recording_rules.yml`) | *Flux Tasks* agendadas (`downsample_observability_1m`) |
+| **Alerting & Inibição** | Regras Prometheus + Alertmanager (`group_by`, `group_wait`, `inhibit_rules`) | *Checks* + *Notification Rules* nativos (sem `inhibit_rules` entre *checks* distintos) |
+| **Dashboards & Drill-down** | Grafana (JSON + 4 variáveis: `env → tier → job → instance`) | InfluxDB UI (Template YAML + 2 variáveis: `tier → target_host`) |
+| **Provisionamento IaC** | 3 formatos (YAML Prometheus, YAML Alertmanager, JSON Grafana) | 2 ficheiros principais (`telegraf.conf` em TOML + `observability-template.yml` em YAML) |
+| **Pegada de recursos** | Serviços dedicados na VM `monitor` (2 GB RAM) | ~`484.4 MiB` RAM total / `< 0.4%` CPU nos 2 contentores do anfitrião (`docker stats`) |
+| **Caso de uso ideal** | Microsserviços com `/metrics`, histogramas de latência e *routing* complexo | Consolidação numa única plataforma, retenção/*downsampling* ou pipelines *push* heterogéneos |
+
 ### 5.1. Monitorização (Recolha e Métricas): Telegraf vs. Prometheus
 
 - **Modelo de recolha:** o Prometheus funciona por *pull* direto aos alvos e armazena cada série pelo nome da métrica e respetivas *labels*; nesta alternativa, o Telegraf faz *scrape* periódico aos mesmos endpoints (`/metrics` e `/actuator/prometheus`) e envia os dados por *push* para o InfluxDB 2.x (`metric_version = 2`), acrescentando sondas HTTP nativas (`[[inputs.http_response]]`) em substituição da métrica `up`.
@@ -229,6 +242,31 @@ A medição instantânea via `docker stats --no-stream` confirma um consumo mode
 
 Na prática, a implementação da alternativa evidenciou diferenças claras entre os dois ecossistemas:
 
-- **PromQL vs. Flux:** escrever consultas de taxa e percentagem de CPU/memória em PromQL revelou-se bastante mais conciso e direto do que em Flux, onde operações equivalentes exigem *pipelines* explícitos com `aggregateWindow()`, `derivative()`, `group()` e `join()`.
-- **Rigidez do schema de *Checks* no InfluxDB 2.x:** os dois erros encontrados no primeiro `influx apply` (`type: none` obrigatório no `NotificationEndpointHTTP` e rejeição do `join()` no `CheckThreshold` com `expected a single field`) mostraram que o motor de alertas do InfluxDB 2.x é mais restritivo quando se trabalha sobre métricas importadas de outros formatos (como Prometheus).
-- **Simplicidade operacional vs. especialização:** o **Telegraf + InfluxDB 2.x** ganha em consolidação (apenas 2 componentes para recolha, TSDB, tasks, alertas e dashboards, e um único formato YAML para provisionamento IaC) e funciona muito bem para equipas pequenas ou pipelines *push* heterogéneos. Já a stack **Prometheus + Alertmanager + Grafana** é superior para arquiteturas baseadas em *pull* de endpoints `/metrics`, oferecendo *alert routing* e inibição muito mais ricos e dashboards mais expressivos.
+- **PromQL vs. Flux (exemplo prático):** calcular a percentagem de utilização de CPU por host em PromQL resume-se a uma única expressão, enquanto em Flux exige um *pipeline* explícito com janela temporal, derivada, agrupamento e transformação:
+
+  ```promql
+  # Parte 2 (PromQL — recording_rules.yml)
+  100 * (1 - avg by (job, instance, tier, env, role) (rate(node_cpu_seconds_total{mode="idle"}[5m])))
+  ```
+
+  ```flux
+  // Alternativa (Flux — observability-template.yml)
+  from(bucket: "observability")
+    |> range(start: -5m)
+    |> filter(fn: (r) => r._measurement == "prometheus" and r._field == "node_cpu_seconds_total" and r.mode == "idle")
+    |> rate(unit: 1s)
+    |> group(columns: ["target_host"])
+    |> mean()
+    |> map(fn: (r) => ({ r with _value: (1.0 - r._value) * 100.0, _field: "cpu_busy" }))
+  ```
+
+  A mesma diferença ficou visível na memória: em PromQL basta dividir duas séries (`node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes`), ao passo que no `CheckThreshold` do InfluxDB 2.x o `join()` entre os dois campos foi rejeitado (`expected a single field`).
+
+- **Rigidez do schema de *Checks* no InfluxDB 2.x:** os dois erros encontrados no primeiro `influx apply` (`type: none` obrigatório no `NotificationEndpointHTTP` e rejeição do `join()` no `CheckThreshold`) mostraram que o motor de alertas do InfluxDB 2.x é mais restritivo quando trabalha sobre métricas importadas de outros formatos (como Prometheus).
+
+- **Simplicidade operacional vs. especialização:** o **Telegraf + InfluxDB 2.x** ganha em consolidação (apenas 2 componentes para recolha, TSDB, tasks, alertas e dashboards, e um único formato YAML para provisionamento IaC). Já a stack **Prometheus + Alertmanager + Grafana** é superior na expressividade das consultas, na gestão de alertas e na riqueza visual dos dashboards.
+
+### Quando Escolher Cada Solução
+
+- **Escolher Prometheus + Alertmanager + Grafana** quando a arquitetura é orientada a *microservices* com endpoints `/metrics` (*pull*), exige cálculo de percentis sobre histogramas (`histogram_quantile`), regras de alerta complexas com agrupamento/inibição (`inhibit_rules`) e dashboards avançados.
+- **Escolher Telegraf + InfluxDB 2.x** quando se pretende consolidar armazenamento, alertas e visualização numa única ferramenta com menor número de serviços, quando existem fontes heterogéneas (*push*, IoT, SNMP, logs/métricas) ou quando o foco é retenção temporal com *downsampling* automático em buckets.

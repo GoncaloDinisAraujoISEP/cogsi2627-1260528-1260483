@@ -477,7 +477,6 @@ Em complemento, gerou-se carga sintética de CPU na VM `app` durante tempo sufic
 vagrant ssh app -c "timeout 600 bash -c 'yes > /dev/null & yes > /dev/null & wait'"
 ```
 
-> **Prints pendentes (Cenário 2):**
 ![Prometheus CPU Firing](images/16-prometheus-cpu-firing.png)
 ***Figura Z** - Alertas CriticalCpuUtilization e HighCpuUtilization em Firing no Prometheus.*
 

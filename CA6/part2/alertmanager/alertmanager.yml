@@ -31,13 +31,13 @@ route:
       group_interval: 5m
       repeat_interval: 4h
 
-# Suppress warning alerts when a critical alert for the same alertname & instance is already firing
+# Suppress warning alerts when a critical alert for the same instance is already firing
 inhibit_rules:
   - source_matchers:
       - severity="critical"
     target_matchers:
       - severity="warning"
-    equal: ['alertname', 'instance']
+    equal: ['instance']
 
 # Receivers (actual external notification delivery is optional per assignment)
 receivers:
